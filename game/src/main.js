@@ -25,6 +25,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
+if (localStorage.getItem('emberfall-muted') === '1') setMuted(true);
 const meta = JSON.parse(localStorage.getItem('emberfall-meta') || '{"shards":0,"wins":0,"runs":0,"bestAsc":0}');
 const saveMeta = () => localStorage.setItem('emberfall-meta', JSON.stringify(meta));
 
@@ -495,9 +496,18 @@ function drawTitle() {
   btn(plus.x, plus.y, plus.w, plus.h, () => { G.ascension = Math.min(7, G.ascension + 1); sfx.click(); });
   text(String(G.ascension), 640, 400, 44, '#fff', 'center', 900);
   text(ASCENSIONS[G.ascension], 640, 440, 16, '#ff9d5c', 'center', 700);
-  const start = { x: 492, y: 458, w: 296, h: 56 };
-  drawButton(start, '▶  BEGIN THE CLIMB', `seed ${G.seed} · 15 floors · 1 bell`);
-  btn(start.x, start.y, start.w, start.h, () => startRun());
+  const save = loadSave();
+  if (save && !save.over) {
+    const cont = { x: 420, y: 458, w: 212, h: 56 }, start = { x: 648, y: 458, w: 212, h: 56 };
+    drawButton(cont, '↻ CONTINUE', `floor ${save.floor + 1} · HP ${save.hp}/${save.maxHp} · ${save.deck.length} cards`);
+    btn(cont.x, cont.y, cont.w, cont.h, () => continueRun());
+    drawButton(start, '▶ NEW RUN', `seed ${G.seed}`);
+    btn(start.x, start.y, start.w, start.h, () => startRun());
+  } else {
+    const start = { x: 492, y: 458, w: 296, h: 56 };
+    drawButton(start, '▶  BEGIN THE CLIMB', `seed ${G.seed} · 15 floors · 1 bell`);
+    btn(start.x, start.y, start.w, start.h, () => startRun());
+  }
   text(`Meta-shards ◆ ${meta.shards}   ·   Runs ${meta.runs}   ·   Bells rung ${meta.wins}   ·   Best Ascension ${meta.bestAsc}`,
     640, 556, 16, '#aeb9cf', 'center', 600);
   panel(300, 584, 680, 104, 'rgba(10,13,28,0.82)');
@@ -735,7 +745,7 @@ function finishReward() {
   }
   G.reward = null; G.combat = null;
   if (G.run.floor >= 14) return endRun(true);
-  G.screen = 'map';
+  G.screen = 'map'; saveRun();
 }
 
 function drawShop() {
@@ -785,7 +795,7 @@ function drawShop() {
   });
   const leave = { x: 540, y: 586, w: 200, h: 56 };
   drawButton(leave, 'Leave shop', 'back to the map');
-  btn(leave.x, leave.y, leave.w, leave.h, () => { G.shop = null; G.screen = 'map'; sfx.click(); });
+  btn(leave.x, leave.y, leave.w, leave.h, () => { G.shop = null; G.screen = 'map'; saveRun(); sfx.click(); });
 }
 
 function drawRest() {
@@ -816,7 +826,7 @@ function drawRest() {
       const got = heal(run, healAmt, null); sfx.heal();
       say(`Rested. +${got} HP.`);
       if (run.relics.includes('anvil')) { G.restMode = 'upgrade'; say('Pocket Anvil: also upgrade a card!'); }
-      else G.screen = 'map';
+      else { G.screen = 'map'; saveRun(); }
     });
     btn(b2.x, b2.y, b2.w, b2.h, () => { G.restMode = 'upgrade'; sfx.click(); });
     text(`HP ${run.hp}/${run.maxHp} · deck ${run.deck.length} cards`, 640, 600, 17, '#aeb9cf', 'center', 600);
@@ -826,7 +836,7 @@ function drawRest() {
       if (card.upgraded || !CARDS[card.id].up) return say('That card cannot be upgraded.');
       card.upgraded = true; sfx.gold();
       say(`${CARDS[card.id].name} upgraded to ${CARDS[card.id].name}+!`);
-      G.restMode = null; G.screen = 'map';
+      G.restMode = null; G.screen = 'map'; saveRun();
     }, 478);
   }
 }
@@ -842,7 +852,7 @@ function drawEvent() {
     G.eventMsg.forEach((m, i) => text(m, 640, 372 + i * 26, 18, '#8fe388', 'center', 700));
     const b = { x: 540, y: 462, w: 200, h: 54 };
     drawButton(b, 'Continue', 'back to the map');
-    btn(b.x, b.y, b.w, b.h, () => { G.event = null; G.eventMsg = []; G.screen = 'map'; });
+    btn(b.x, b.y, b.w, b.h, () => { G.event = null; G.eventMsg = []; G.screen = 'map'; saveRun(); });
   } else {
     ev.choices.forEach((ch, i) => {
       const b = { x: 420, y: 356 + i * 66, w: 440, h: 54 };
@@ -921,12 +931,35 @@ function drawEnd(won) {
 }
 
 // ---------- flow ----------
+const SAVE_KEY = 'emberfall-save';
+function saveRun() {
+  const r = G.run; if (!r || r.over) return;
+  const { rng, ...rest } = r;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(rest)); } catch { /* private mode */ }
+}
+function loadSave() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const r = JSON.parse(raw);
+    r.rng = makeRng(r.seed + r.floor * 7919 + r.deck.length * 131);
+    return r;
+  } catch { return null; }
+}
+function continueRun() {
+  const r = loadSave(); if (!r) return;
+  G.run = r; G.combat = null; G.reward = null; G.shop = null; G.event = null;
+  G.ascension = r.ascension; G.seed = r.seed;
+  G.screen = 'map';
+  say(`Continued on floor ${r.floor + 1}. The lantern still burns.`);
+  sfx.bell();
+}
 function startRun() {
   G.run = newRun(G.seed, G.ascension);
   G.combat = null; G.reward = null; G.shop = null; G.event = null;
   G.selectedCard = -1; G.selectedPotion = -1; G.showDeck = false;
   meta.runs++; saveMeta();
-  G.screen = 'map';
+  G.screen = 'map'; saveRun();
   say('Choose a glowing node to begin floor 1.');
   sfx.bell();
 }
@@ -1059,6 +1092,7 @@ function endRun(won) {
   if (won) { meta.wins++; meta.bestAsc = Math.max(meta.bestAsc, run.ascension); sfx.win(); }
   else sfx.lose();
   saveMeta();
+  try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
   say(`+${shards} meta-shards banked.`);
   G.screen = won ? 'victory' : 'gameover';
   G.combat = null;
@@ -1080,7 +1114,7 @@ canvas.addEventListener('pointerdown', (ev) => {
 });
 addEventListener('keydown', (ev) => {
   const k = ev.key.toLowerCase();
-  if (k === 'm') { setMuted(!isMuted()); say(isMuted() ? 'Sound off.' : 'Sound on.'); }
+  if (k === 'm') { setMuted(!isMuted()); localStorage.setItem('emberfall-muted', isMuted() ? '1' : '0'); say(isMuted() ? 'Sound off.' : 'Sound on.'); }
   if (k === 'd' && G.run) G.showDeck = !G.showDeck;
   if (k === 'escape') { G.selectedCard = -1; G.selectedPotion = -1; G.showDeck = false; G.removeMode = false; }
   if (G.screen === 'title' && (k === 'enter' || k === ' ')) startRun();

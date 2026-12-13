@@ -106,7 +106,7 @@ export function startCombat(run, kind) {
     return {
       uid: uid++, id, name: d.name, shape: d.shape, hue: d.hue,
       hp, maxHp: hp, block: 0, strength: 0, weak: 0, vuln: 0, poison: 0,
-      intent: null, moveIdx: rng.int(0, d.moves.length - 1), x: 0, y: 0, flash: 0, shake: 0,
+      intent: null, moveIdx: rng.int(0, d.moves.length - 1), x: 0, y: 0, flash: 0, shake: 0, enraged: false,
     };
   });
   const c = {
@@ -175,6 +175,12 @@ function damageEnemy(run, c, e, raw, fx, pierce = false) {
   fx.push({ kind: 'hit', amount: dmg, blocked, target: e.uid });
   log(c, `${e.name} takes ${dmg}${blocked ? ` (${blocked} blocked)` : ''}.`);
   if (e.hp <= 0) { run.kills++; log(c, `${e.name} is extinguished!`); fx.push({ kind: 'kill', target: e.uid }); }
+  else if (e.id === 'boss' && !e.enraged && e.hp < e.maxHp / 2) {
+    // Phase two: the bell cracks, tolls faster, and hits harder.
+    e.enraged = true; e.strength += 2; e.block += 12;
+    log(c, 'THE BELL CRACKS — it tolls in fury! (+2 Strength, +12 Block)');
+    fx.push({ kind: 'status', text: 'ENRAGED!', target: e.uid });
+  }
   return dmg;
 }
 
